@@ -24,3 +24,7 @@ Thumbs.db
 coverage/
 *.tsbuildinfo
 .bell-friends.json*
+
+# Android APK build (android-app/build_apk.py)
+/android-app/build/
+*.keystore

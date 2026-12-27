@@ -23,7 +23,7 @@ import { InputManager } from './player/Input.js';
 import { MobileControls } from './ui/MobileControls.js';
 import { UI } from './ui/UI.js';
 import { Hud } from './ui/Hud.js';
-import { NetClient } from './multiplayer/NetClient.js';
+import { NetClient, promptForServerUrlIfNeeded } from './multiplayer/NetClient.js';
 import type { RoleMessage } from '../../shared/types.js';
 
 // ---------------------------------------------------------------------------
@@ -783,6 +783,8 @@ function friendlyError(err: unknown): string {
 async function boot(): Promise<void> {
   try {
     setBoot(8, 'Waking the night…');
+    // Android APK only: ask once for the multiplayer server URL (no-op on web).
+    promptForServerUrlIfNeeded();
     const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
     const app = new App(canvas);
     (window as unknown as { __tlb: App; __tlbVersion: string }).__tlb = app;

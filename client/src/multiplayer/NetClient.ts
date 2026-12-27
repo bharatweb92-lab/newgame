@@ -319,16 +319,82 @@ export interface NetEvents {
   onCrateResult?: (res: { ok: boolean; crateId: string }) => void;
 }
 
-/** Endpoint resolution: same origin in production, dev server port in dev. */
+/** localStorage key for the user-configured game server (APK builds). */
+export const SERVER_URL_KEY = 'tlb.serverUrl';
+const SERVER_PROMPTED_KEY = 'tlb.serverUrl.prompted';
+/** Synthetic origin the Android APK serves its bundled client from. */
+export const APP_ORIGIN_HOST = 'thelastbell.app';
+const DEFAULT_APP_SERVER = 'https://thelastbell.vercel.app';
+
+/** A server URL configured at runtime (APK prompt) or baked in at build time. */
+export function configuredServerUrl(): string | null {
+  try {
+    const stored = window.localStorage.getItem(SERVER_URL_KEY);
+    if (stored && stored.trim()) return stored.trim();
+  } catch { /* storage unavailable (rare) */ }
+  const injected = (window as unknown as { __TLB_SERVER_URL__?: unknown }).__TLB_SERVER_URL__;
+  if (typeof injected === 'string' && injected.trim()) return injected.trim();
+  const envUrl = (import.meta.env as unknown as Record<string, unknown>).VITE_SERVER_URL;
+  if (typeof envUrl === 'string' && envUrl.trim()) return envUrl.trim();
+  return null;
+}
+
+function endpointFromUrl(raw: string): { http: string; ws: string } {
+  let s = raw.trim().replace(/\/+$/, '');
+  if (!/^(https?|wss?):\/\//i.test(s)) {
+    const hostPart = s.split('/')[0];
+    const localish = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(hostPart) || /:\d+$/.test(hostPart);
+    s = `${localish ? 'http' : 'https'}://${s}`;
+  }
+  s = s.replace(/^ws:\/\//i, 'http://').replace(/^wss:\/\//i, 'https://');
+  return { http: s, ws: s.replace(/^http:\/\//i, 'ws://').replace(/^https:\/\//i, 'wss://') };
+}
+
+/**
+ * Endpoint resolution: explicit configuration first (localStorage /
+ * window.__TLB_SERVER_URL__ / VITE_SERVER_URL — used by the Android APK),
+ * then same origin in production, dev server port in dev. Bundled APK
+ * pages run on the synthetic https://thelastbell.app origin and default
+ * to the deployed web host.
+ */
 export function serverEndpoint(): { http: string; ws: string } {
   const loc = window.location;
+  const configured = configuredServerUrl();
+  if (configured) return endpointFromUrl(configured);
   if (import.meta.env.DEV) {
     const host = loc.hostname;
     return { http: `http://${host}:2567`, ws: `ws://${host}:2567` };
   }
+  if (loc.host === APP_ORIGIN_HOST) {
+    return endpointFromUrl(DEFAULT_APP_SERVER);
+  }
   const http = `${loc.protocol}//${loc.host}`;
   const ws = `${loc.protocol === 'https:' ? 'wss:' : 'ws:'}//${loc.host}`;
   return { http, ws };
+}
+
+/**
+ * APK first-run helper: ask once for the multiplayer server address and
+ * remember it in localStorage. No-op on the web (same-origin serving).
+ */
+export function promptForServerUrlIfNeeded(): void {
+  try {
+    if (window.location.host !== APP_ORIGIN_HOST) return;
+    if (window.localStorage.getItem(SERVER_URL_KEY)) return;
+    if (window.localStorage.getItem(SERVER_PROMPTED_KEY)) return;
+    window.localStorage.setItem(SERVER_PROMPTED_KEY, '1');
+    const entered = window.prompt(
+      'THE LAST BELL — game server address\n\n' +
+      'Multiplayer needs a running game server. Enter its URL, for example:\n' +
+      'https://the-last-bell.onrender.com\n\n' +
+      `Leave empty to use ${DEFAULT_APP_SERVER}.\n` +
+      'To change it later, clear this app\u2019s storage and relaunch.',
+      DEFAULT_APP_SERVER,
+    );
+    if (entered && entered.trim() && entered.trim() !== DEFAULT_APP_SERVER) {
+      window.localStorage.setItem(SERVER_URL_KEY, entered.trim());
+    }
+  } catch { /* prompt/storage unavailable */ }
 }
 
 const RECONNECT_KEY = 'tlb.reconnection';
